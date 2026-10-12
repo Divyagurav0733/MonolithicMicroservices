@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ShopEasy</title>
+<style>
+*{box-sizing:border-box}body{font-family:system-ui,sans-serif;margin:0;background:#f4f6f8;color:#222}
+header{background:#1f2937;color:#fff;padding:14px 24px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+header h1{margin:0;font-size:20px}.badge{background:#10b981;padding:4px 10px;border-radius:12px;font-size:13px}
+#auth{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}input{padding:6px;border:1px solid #ccc;border-radius:4px}
+button{background:#2563eb;color:#fff;border:0;padding:7px 12px;border-radius:4px;cursor:pointer}button:hover{background:#1d4ed8}
+main{display:grid;grid-template-columns:2fr 1fr;gap:20px;padding:20px 24px}@media(max-width:800px){main{grid-template-columns:1fr}}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:14px}
+.card,aside>div{background:#fff;border-radius:8px;padding:14px;box-shadow:0 1px 3px #0002}
+.card .emoji{font-size:42px}.price{color:#059669;font-weight:700}.stock{font-size:12px;color:#777}
+aside h2{margin:0 0 8px}aside>div{margin-bottom:16px}.row{display:flex;justify-content:space-between;margin:4px 0}
+#msg{padding:8px 24px;color:#b45309;min-height:20px}
+</style></head><body>
+<header><h1>🛒 ShopEasy</h1><span class="badge" id="arch">…</span>
+<div id="auth"></div></header>
+<div id="msg"></div>
+<main>
+<section><h2>Products</h2><div id="products" class="grid"></div></section>
+<aside>
+<div><h2>Cart</h2><div id="cart">Empty</div><p><b id="total"></b></p><button onclick="checkout()">Place order</button></div>
+<div><h2>My Orders</h2><div id="orders">Log in to see orders</div></div>
+</aside></main>
+<script>
+let user=JSON.parse(localStorage.getItem('user')||'null'),products=[],cart={};
+const $=id=>document.getElementById(id);
+const msg=t=>$('msg').textContent=t||'';
+async function api(path,opt={}){
+  const r=await fetch('/api'+path,{headers:{'Content-Type':'application/json'},...opt,
+    body:opt.body?JSON.stringify(opt.body):undefined});
+  const d=await r.json();if(!r.ok)throw new Error(d.error||'Request failed');return d;}
+function renderAuth(){
+  $('auth').innerHTML=user?`Hi, ${user.name} <button onclick="logout()">Logout</button>`:
+  `<input id="n" placeholder="Name (register)"><input id="e" placeholder="Email"><input id="p" type="password" placeholder="Password">
+   <button onclick="auth('register')">Register</button><button onclick="auth('login')">Login</button>`;}
+async function auth(kind){
+  try{const d=await api('/users/'+kind,{method:'POST',body:{name:$('n').value,email:$('e').value,password:$('p').value}});
+    user=d.user;localStorage.setItem('user',JSON.stringify(user));msg('');renderAuth();loadOrders();}
+  catch(e){msg(e.message)}}
+function logout(){user=null;localStorage.removeItem('user');renderAuth();$('orders').textContent='Log in to see orders';}
+async function loadProducts(){products=await api('/products');
+  $('products').innerHTML=products.map(p=>`<div class="card"><div class="emoji">${p.emoji}</div><b>${p.name}</b>
+  <div class="price">₹${p.price}</div><div class="stock">Stock: ${p.stock}</div>
+  <button onclick="add(${p.id})">Add to cart</button></div>`).join('');}
+function add(id){cart[id]=(cart[id]||0)+1;renderCart();}
+function renderCart(){const ids=Object.keys(cart);let t=0;
+  $('cart').innerHTML=ids.length?ids.map(id=>{const p=products.find(x=>x.id==id);t+=p.price*cart[id];
+   return `<div class="row"><span>${p.name} × ${cart[id]}</span><span>₹${p.price*cart[id]}</span></div>`}).join(''):'Empty';
+  $('total').textContent=ids.length?'Total: ₹'+t:'';}
+async function checkout(){
+  if(!user)return msg('Please log in first');
+  const items=Object.entries(cart).map(([productId,qty])=>({productId:+productId,qty}));
+  if(!items.length)return msg('Cart is empty');
+  try{await api('/orders',{method:'POST',body:{userId:user.id,items}});cart={};msg('Order placed!');renderCart();loadProducts();loadOrders();}
+  catch(e){msg(e.message)}}
+async function loadOrders(){if(!user)return;const o=await api('/orders?userId='+user.id);
+  $('orders').innerHTML=o.length?o.map(x=>`<div class="row"><span>#${x.id} (${x.items.length} items)</span><span>₹${x.total}</span></div>`).join(''):'No orders yet';}
+(async()=>{const i=await api('/info');$('arch').textContent=i.architecture;document.title='ShopEasy – '+i.architecture;
+  renderAuth();await loadProducts();loadOrders();})();
+</script></body></html>
